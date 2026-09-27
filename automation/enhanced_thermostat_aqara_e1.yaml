@@ -11,38 +11,41 @@ blueprint:
       selector:
         entity:
           filter:
-          - domain:
-            - climate
+            - domain:
+                - climate
           multiple: true
+
     external_temp_sensor:
       name: External temperature sensor
       description: The external temperature sensor.
       selector:
         entity:
           filter:
-          - domain:
-            - sensor
-            device_class:
-            - temperature
+            - domain:
+                - sensor
+              device_class:
+                - temperature
           multiple: false
+
     external_temp_update_interval:
       name: External temperature update interval
-      description: The interval in which the external temperature will be updated
-        at the thermostats.
+      description: The interval in which the external temperature will be updated at the thermostats.
       default: /5
       selector:
         text:
           multiple: false
           multiline: false
+
     target_temp:
       name: Target temperature
       description: The input to control the target temperature.
       selector:
         entity:
           filter:
-          - domain:
-            - input_number
+            - domain:
+                - input_number
           multiple: false
+
     eco_temp:
       name: ECO temperature
       description: The input to control the ECO temperature. (Optional)
@@ -50,9 +53,10 @@ blueprint:
       selector:
         entity:
           filter:
-          - domain:
-            - input_number
+            - domain:
+                - input_number
           multiple: false
+
     eco_mode_activated:
       name: ECO activated
       description: Boolean value to indicate if the ECO mode is active. (Optional)
@@ -60,10 +64,11 @@ blueprint:
       selector:
         entity:
           filter:
-          - domain:
-            - input_boolean
-            - binary_sensor
+            - domain:
+                - input_boolean
+                - binary_sensor
           multiple: false
+
     window_sensors:
       name: Window sensors
       description: The window sensors.
@@ -71,10 +76,11 @@ blueprint:
       selector:
         entity:
           filter:
-          - domain:
-            - binary_sensor
-            - input_boolean
+            - domain:
+                - binary_sensor
+                - input_boolean
           multiple: true
+
     outdoor_temp_sensor:
       name: Outdoor temperature sensor
       description: The outdoor temperature sensor. (Optional)
@@ -82,15 +88,15 @@ blueprint:
       selector:
         entity:
           filter:
-          - domain:
-            - sensor
-            device_class:
-            - temperature
+            - domain:
+                - sensor
+              device_class:
+                - temperature
           multiple: false
+
     outdoor_tempt_threshold:
       name: Outdoor temperature threshold
-      description: The minimum threshold that has to be reached for the thermostats
-        to turn on. This is only used if an outdoor temperature sensor is set.
+      description: The minimum threshold that has to be reached for the thermostats to turn on. This is only used if an outdoor temperature sensor is set.
       default: 18
       selector:
         number:
@@ -99,6 +105,7 @@ blueprint:
           unit_of_measurement: °C
           step: 0.5
           mode: slider
+
     window_close_delay:
       name: Window close delay
       description: Delay before thermostats will be turned on after a window is opened.
@@ -110,6 +117,7 @@ blueprint:
           unit_of_measurement: seconds
           step: 1.0
           mode: slider
+
     window_open_delay:
       name: Window open delay
       description: Delay before thermostats will be turned off after a window is opened.
@@ -121,6 +129,7 @@ blueprint:
           unit_of_measurement: seconds
           step: 1.0
           mode: slider
+
     turn_off_thermostates:
       name: Turn off thermostates
       description: Boolean value to turn off thermostats.
@@ -128,10 +137,11 @@ blueprint:
       selector:
         entity:
           filter:
-          - domain:
-            - input_boolean
-            - binary_sensor
+            - domain:
+                - input_boolean
+                - binary_sensor
           multiple: true
+
 variables:
   turn_off_thermostates: !input turn_off_thermostates
   external_temp_sensor: !input external_temp_sensor
@@ -139,168 +149,207 @@ variables:
   target_temp: !input target_temp
   eco_mode_activated: !input eco_mode_activated
   eco_temp: !input eco_temp
-  eco_mode_activated_enabled: '{{ eco_mode_activated and eco_temp is defined and is_state(eco_mode_activated, ''on'') }}'
+
+  eco_mode_activated_enabled: >-
+    {{ eco_mode_activated and eco_temp is defined and is_state(eco_mode_activated, 'on') }}
+
   window_sensors: !input window_sensors
-  all_windows_closed: '{{ (window_sensors | select(''is_state'', ''on'') | list |
-    count) == 0 }}'
+
+  all_windows_closed: >-
+    {{ (window_sensors | select('is_state', 'on') | list | count) == 0 }}
+
   outdoor_temp_sensor: !input outdoor_temp_sensor
   outdoor_tempt_threshold: !input outdoor_tempt_threshold
-  is_temp_outside_below: '{{ not outdoor_temp_sensor or states(outdoor_temp_sensor) == unknown or (states(outdoor_temp_sensor)
-    | float) <= outdoor_tempt_threshold }}'
-  are_thermostats_on: '{{ all_windows_closed and is_temp_outside_below and (expand(turn_off_thermostates)
-    | selectattr(''state'', ''eq'', ''on'') | list | count == 0) }}'
+
+  is_temp_outside_below: >-
+    {{ not outdoor_temp_sensor
+       or states(outdoor_temp_sensor) == 'unknown'
+       or (states(outdoor_temp_sensor) | float) <= outdoor_tempt_threshold }}
+
+  disable_thermostats: >-
+    {{ expand(turn_off_thermostates)
+       | selectattr('state', 'eq', 'on')
+       | list
+       | count > 0 }}
+
+  reduced_heating: >-
+    {{ not all_windows_closed or not is_temp_outside_below }}
+
+  are_thermostats_on: >-
+    {{ not disable_thermostats }}
+
 trigger:
-- trigger: time_pattern
-  minutes: !input external_temp_update_interval
-  id: idExternalTempInterval
-- trigger: state
-  entity_id: !input target_temp
-  id: idTargetTempChange
-- trigger: state
-  entity_id: !input eco_temp
-  id: idEcoTempChange
-- trigger: state
-  entity_id: !input eco_mode_activated
-  id: idEcoModeChanged
-- trigger: state
-  entity_id: !input window_sensors
-  to: 'on'
-  for:
-    seconds: !input window_open_delay
-  id: idWindowOn
-- trigger: state
-  entity_id: !input window_sensors
-  to: 'off'
-  for:
-    seconds: !input window_close_delay
-  id: idWindowOff
-- trigger: numeric_state
-  entity_id: !input outdoor_temp_sensor
-  above: !input outdoor_tempt_threshold
-  id: idAboveOutdoorTempThreshold
-- trigger: numeric_state
-  entity_id: !input outdoor_temp_sensor
-  below: !input outdoor_tempt_threshold
-  id: idBelowOutdoorTempThreshold
-- trigger: state
-  entity_id: !input turn_off_thermostates
-  to: 'off'
-  id: idTurnOnThermostats
-- trigger: state
-  entity_id: !input turn_off_thermostates
-  to: 'on'
-  id: idTurnOffThermostats
-condition:
-- condition: or
-  conditions:
-  - alias: Update external temperatur if thermostat is on
-    condition: trigger
+  - trigger: time_pattern
+    minutes: !input external_temp_update_interval
     id: idExternalTempInterval
-  - alias: Update target temperatur if thermostat is on, ECO mode is off and target
-      temperatur changes
-    condition: and
+
+  - trigger: state
+    entity_id: !input target_temp
+    id: idTargetTempChange
+
+  - trigger: state
+    entity_id: !input eco_temp
+    id: idEcoTempChange
+
+  - trigger: state
+    entity_id: !input eco_mode_activated
+    id: idEcoModeChanged
+
+  - trigger: state
+    entity_id: !input window_sensors
+    to: "on"
+    for:
+      seconds: !input window_open_delay
+    id: idWindowOn
+
+  - trigger: state
+    entity_id: !input window_sensors
+    to: "off"
+    for:
+      seconds: !input window_close_delay
+    id: idWindowOff
+
+  - trigger: numeric_state
+    entity_id: !input outdoor_temp_sensor
+    above: !input outdoor_tempt_threshold
+    id: idAboveOutdoorTempThreshold
+
+  - trigger: numeric_state
+    entity_id: !input outdoor_temp_sensor
+    below: !input outdoor_tempt_threshold
+    id: idBelowOutdoorTempThreshold
+
+  - trigger: state
+    entity_id: !input turn_off_thermostates
+    to: "off"
+    id: idTurnOnThermostats
+
+  - trigger: state
+    entity_id: !input turn_off_thermostates
+    to: "on"
+    id: idTurnOffThermostats
+
+condition:
+  - condition: or
     conditions:
-    - condition: trigger
-      id: idTargetTempChange
-    - condition: template
-      value_template: '{{ are_thermostats_on and not eco_mode_activated_enabled }}'
-  - alias: Update target temperatur if thermostat is on, ECO mode is on and ECO temperature
-      changes
-    condition: and
-    conditions:
-    - condition: trigger
-      id: idEcoTempChange
-    - condition: template
-      value_template: '{{ are_thermostats_on and eco_mode_activated_enabled }}'
-  - alias: Change thermostats to heating and correct temperature
-    condition: and
-    conditions:
-    - condition: trigger
-      id:
-      - idEcoModeChanged
-      - idWindowOff
-      - idBelowOutdoorTempThreshold
-      - idTurnOnThermostats
-    - condition: template
-      value_template: '{{ are_thermostats_on }}'
-  - alias: Change thermostats to off
-    condition: trigger
-    id:
-    - idWindowOn
-    - idAboveOutdoorTempThreshold
-    - idTurnOffThermostats
-action:
-- alias: Set target temperature of thermostats
-  if:
-  - condition: trigger
-    id:
-    - idEcoModeChanged
-    - idWindowOff
-    - idEcoTempChange
-    - idTargetTempChange
-    - idBelowOutdoorTempThreshold
-    - idTurnOnThermostats
-  then:
-  - action: climate.set_temperature
-    target:
-      entity_id: !input target_trvs
-    data:
-      temperature: '{{ eco_mode_activated_enabled | iif(states(eco_temp), states(target_temp))
-        }}'
-- choose:
-  - alias: Set thermostats to external if needed and update temperature
-    conditions:
-    - condition: trigger
-      id:
-      - idExternalTempInterval
-    sequence:
-    - repeat:
-        for_each: !input target_trvs
-        sequence:
-        - variables:
-            trv_temp_sensor_id: '{{ repeat.item | replace(''climate.'', ''select.'')
-              + ''_sensor'' }}'
-            trv_external_temp_id: '{{ repeat.item | replace(''climate.'', ''number.'')
-              + ''_external_temperature_input'' }}'
-        - if:
+      - alias: Update external temperature
+        condition: trigger
+        id: idExternalTempInterval
+
+      - alias: Update target temperature
+        condition: and
+        conditions:
+          - condition: trigger
+            id: idTargetTempChange
           - condition: template
-            value_template: '{{ not is_state(trv_temp_sensor_id, ''external'') }}'
-          then:
-          - action: select.select_option
+            value_template: >-
+              {{ are_thermostats_on
+                 and not reduced_heating
+                 and not eco_mode_activated_enabled }}
+
+      - alias: Update ECO temperature
+        condition: and
+        conditions:
+          - condition: trigger
+            id: idEcoTempChange
+          - condition: template
+            value_template: >-
+              {{ are_thermostats_on
+                 and not reduced_heating
+                 and eco_mode_activated_enabled }}
+
+      - alias: Update mode or temperature
+        condition: trigger
+        id:
+          - idEcoModeChanged
+          - idWindowOff
+          - idWindowOn
+          - idBelowOutdoorTempThreshold
+          - idAboveOutdoorTempThreshold
+          - idTurnOnThermostats
+          - idTurnOffThermostats
+
+action:
+  - choose:
+      - alias: Disable thermostats completely
+        conditions:
+          - condition: template
+            value_template: "{{ disable_thermostats }}"
+        sequence:
+          - action: climate.set_hvac_mode
             target:
-              entity_id: '{{ trv_temp_sensor_id }}'
+              entity_id: !input target_trvs
             data:
-              option: external
-        - action: number.set_value
-          data:
-            value: '{{ states(external_temp_sensor) | float(0) | round(1) }}'
-          target:
-            entity_id: '{{ trv_external_temp_id }}'
-  - alias: Turn off thermostats
-    conditions:
-    - condition: trigger
-      id:
-      - idWindowOn
-      - idAboveOutdoorTempThreshold
-      - idTurnOffThermostats
-    sequence:
-    - action: climate.set_hvac_mode
-      target:
-        entity_id: !input target_trvs
-      data:
-        hvac_mode: 'off'
-  - alias: Turn on thermostats 
-    conditions:
-    - condition: trigger
-      id:
-      - idWindowOff
-      - idBelowOutdoorTempThreshold
-      - idTurnOnThermostats
-    sequence:
-    - action: climate.set_hvac_mode
-      target:
-        entity_id: !input target_trvs
-      data:
-        hvac_mode: heat
+              hvac_mode: "off"
+
+      - alias: Set thermostats to 5 degrees
+        conditions:
+          - condition: template
+            value_template: >-
+              {{ not disable_thermostats and reduced_heating }}
+        sequence:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: !input target_trvs
+            data:
+              hvac_mode: heat
+
+          - action: climate.set_temperature
+            target:
+              entity_id: !input target_trvs
+            data:
+              temperature: 5
+
+      - alias: Normal heating mode
+        conditions:
+          - condition: template
+            value_template: >-
+              {{ not disable_thermostats and not reduced_heating }}
+        sequence:
+          - action: climate.set_hvac_mode
+            target:
+              entity_id: !input target_trvs
+            data:
+              hvac_mode: heat
+
+          - action: climate.set_temperature
+            target:
+              entity_id: !input target_trvs
+            data:
+              temperature: >-
+                {{ states(eco_temp) if eco_mode_activated_enabled else states(target_temp) }}
+
+  - if:
+      - condition: trigger
+        id:
+          - idExternalTempInterval
+    then:
+      - repeat:
+          for_each: !input target_trvs
+          sequence:
+            - variables:
+                trv_temp_sensor_id: >-
+                  {{ repeat.item | replace('climate.', 'select.') ~ '_sensor' }}
+                trv_external_temp_id: >-
+                  {{ repeat.item | replace('climate.', 'number.') ~ '_external_temperature_input' }}
+
+            - if:
+                - condition: template
+                  value_template: >-
+                    {{ not is_state(trv_temp_sensor_id, 'external') }}
+              then:
+                - action: select.select_option
+                  target:
+                    entity_id: "{{ trv_temp_sensor_id }}"
+                  data:
+                    option: external
+
+            - action: number.set_value
+              data:
+                value: >-
+                  {{ states(external_temp_sensor) | float(0) | round(1) }}
+              target:
+                entity_id: "{{ trv_external_temp_id }}"
+
 mode: queued
 max_exceeded: silent
