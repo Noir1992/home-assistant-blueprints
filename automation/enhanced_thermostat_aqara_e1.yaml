@@ -37,8 +37,9 @@ blueprint:
           multiline: false
 
     target_temp:
-      name: Target temperature
-      description: The input to control the target temperature.
+      name: Target temperature entity
+      description: Selecting an entity takes precedence over the fixed temperature value.
+      default: []
       selector:
         entity:
           filter:
@@ -46,28 +47,53 @@ blueprint:
                 - input_number
           multiple: false
 
+    target_temp_value:
+      name: Target temperature value
+      description: Fixed target temperature, will be ignored if an entity is selected above.
+      default: 5
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+          mode: slider
+
     eco_temp:
-      name: ECO temperature
-      description: The input to control the ECO temperature. (Optional)
-      default:
+      name: ECO temperature entity
+      description: Selecting an entity takes precedence over the fixed ECO temperature value.
+      default: []
       selector:
         entity:
           filter:
             - domain:
                 - input_number
           multiple: false
+
+    eco_temp_value:
+      name: ECO temperature value
+      description: Fixed target temperature, will be ignored if an entity is selected above.
+      default: 5
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+          mode: slider
 
     eco_mode_activated:
       name: ECO activated
-      description: Boolean value to indicate if the ECO mode is active. (Optional)
-      default:
+      description: ECO mode is active if at least one selected entity is on. (Optional)
+      default: []
       selector:
         entity:
           filter:
             - domain:
                 - input_boolean
                 - binary_sensor
-          multiple: false
+                - schedule
+          multiple: true
 
     window_sensors:
       name: Window sensors
@@ -108,7 +134,7 @@ blueprint:
 
     window_close_delay:
       name: Window close delay
-      description: Delay before thermostats will be turned on after a window is opened.
+      description: Delay before thermostats will be turned on after a window is closed.
       default: 0
       selector:
         number:
@@ -146,12 +172,40 @@ variables:
   turn_off_thermostates: !input turn_off_thermostates
   external_temp_sensor: !input external_temp_sensor
   external_temp_update_interval: !input external_temp_update_interval
+
   target_temp: !input target_temp
-  eco_mode_activated: !input eco_mode_activated
+  target_temp_value: !input target_temp_value
+
   eco_temp: !input eco_temp
+  eco_temp_value: !input eco_temp_value
+  eco_mode_activated: !input eco_mode_activated
+
+  target_temp_entity: >-
+    {{ target_temp if target_temp is string
+      else (target_temp | default([], true) | first | default(none)) }}
+
+  eco_temp_entity: >-
+    {{ eco_temp if eco_temp is string
+      else (eco_temp | default([], true) | first | default(none)) }}
+
+  eco_mode_entities: >-
+    {{ [eco_mode_activated] if eco_mode_activated is string and eco_mode_activated
+      else (eco_mode_activated | default([], true)) }}
+
+  target_temperature: >-
+    {{ states(target_temp_entity)
+      if target_temp_entity else target_temp_value }}
+
+  eco_temperature: >-
+    {{ states(eco_temp_entity)
+      if eco_temp_entity else eco_temp_value }}
 
   eco_mode_activated_enabled: >-
-    {{ eco_mode_activated and eco_temp is defined and is_state(eco_mode_activated, 'on') }}
+    {{ (eco_mode_entities | select('is_state', 'on') | list | count) > 0 }}
+
+  requested_temperature: >-
+    {{ eco_temperature if eco_mode_activated_enabled
+      else target_temperature }}
 
   window_sensors: !input window_sensors
 
@@ -161,16 +215,20 @@ variables:
   outdoor_temp_sensor: !input outdoor_temp_sensor
   outdoor_tempt_threshold: !input outdoor_tempt_threshold
 
+  outdoor_temp_entity: >-
+    {{ outdoor_temp_sensor if outdoor_temp_sensor is string
+      else (outdoor_temp_sensor | default([], true) | first | default(none)) }}
+
   is_temp_outside_below: >-
-    {{ not outdoor_temp_sensor
-       or states(outdoor_temp_sensor) == 'unknown'
-       or (states(outdoor_temp_sensor) | float) <= outdoor_tempt_threshold }}
+    {{ not outdoor_temp_entity
+      or not is_number(states(outdoor_temp_entity))
+      or (states(outdoor_temp_entity) | float) <= outdoor_tempt_threshold }}
 
   disable_thermostats: >-
     {{ expand(turn_off_thermostates)
-       | selectattr('state', 'eq', 'on')
-       | list
-       | count > 0 }}
+      | selectattr('state', 'eq', 'on')
+      | list
+      | count > 0 }}
 
   reduced_heating: >-
     {{ not all_windows_closed or not is_temp_outside_below }}
@@ -244,8 +302,8 @@ condition:
           - condition: template
             value_template: >-
               {{ are_thermostats_on
-                 and not reduced_heating
-                 and not eco_mode_activated_enabled }}
+                and not reduced_heating
+                and not eco_mode_activated_enabled }}
 
       - alias: Update ECO temperature
         condition: and
@@ -255,8 +313,8 @@ condition:
           - condition: template
             value_template: >-
               {{ are_thermostats_on
-                 and not reduced_heating
-                 and eco_mode_activated_enabled }}
+                and not reduced_heating
+                and eco_mode_activated_enabled }}
 
       - alias: Update mode or temperature
         condition: trigger
@@ -306,6 +364,14 @@ action:
             value_template: >-
               {{ not disable_thermostats and not reduced_heating }}
         sequence:
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ not is_number(requested_temperature) }}
+            then:
+              - stop: No valid target or ECO temperature configured.
+                error: true
+
           - action: climate.set_hvac_mode
             target:
               entity_id: !input target_trvs
@@ -316,8 +382,7 @@ action:
             target:
               entity_id: !input target_trvs
             data:
-              temperature: >-
-                {{ states(eco_temp) if eco_mode_activated_enabled else states(target_temp) }}
+              temperature: "{{ requested_temperature | float }}"
 
   - if:
       - condition: trigger
