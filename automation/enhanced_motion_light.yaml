@@ -4,6 +4,7 @@ blueprint:
   domain: automation
   author: Noir1992
   source_url: https://github.com/Noir1992/home-assistant-blueprints/blob/main/automation/enhanced_motion_light.yaml
+
   input:
     motion_sensor:
       name: Motion sensor
@@ -11,20 +12,22 @@ blueprint:
       selector:
         entity:
           filter:
-          - domain:
-            - binary_sensor
-            device_class:
-            - motion
-            - occupancy
+            - domain:
+                - binary_sensor
+              device_class:
+                - motion
+                - occupancy
           multiple: true
+
     target_light:
       name: Light
       description: The light to use for the automation.
       selector:
         target:
           entity:
-          - domain:
-            - light
+            - domain:
+                - light
+
     lumen_sensor:
       name: Lumen sensor
       description: The lumen sensor to use for the automation. (optional)
@@ -32,12 +35,14 @@ blueprint:
       selector:
         entity:
           filter:
-          - domain:
-            - sensor
+            - domain:
+                - sensor
           multiple: false
+
     lumen_threshold:
       name: Lumen threshold
-      description: The light will only be turned on if the lumen value is smaller.
+      description: >
+        The light will only be turned on if the lumen value is smaller.
         (This only applies if a lumen sensor is specified)
       default: 8
       selector:
@@ -47,9 +52,11 @@ blueprint:
           step: 0.1
           unit_of_measurement: lx
           mode: box
+
     delay:
       name: Delay
-      description: The delay before the light will get turned off after no motion
+      description: >
+        The delay before the light will get turned off after no motion
         is detected anymore.
       default: 0
       selector:
@@ -59,6 +66,7 @@ blueprint:
           unit_of_measurement: seconds
           mode: box
           step: 1.0
+
     brightness:
       name: Brightness
       description: Brightness. (optional)
@@ -67,31 +75,37 @@ blueprint:
         number:
           min: 1.0
           max: 100.0
-          unit_of_measurement: '%'
+          unit_of_measurement: "%"
           mode: slider
           step: 1.0
+
     use_alternative_brightness:
       name: Use alternative brightness
-      description: Boolean value to indicate if the alternative brightness should
+      description: >
+        Boolean value to indicate if the alternative brightness should
         be used. (optional)
       default: []
       selector:
         entity:
           filter:
-          - domain:
-            - input_boolean
-            - binary_sensor
+            - domain:
+                - input_boolean
+                - binary_sensor
           multiple: true
+
     alternative_brightness_target_light:
       name: Alternative brightness Light
-      description: The lights to use when alternative brightness is enabled. If none
-        is selected, the lights form the "Light" field above will be used. (optional)
+      description: >
+        The lights to use when alternative brightness is enabled.
+        If none is selected, the lights from the "Light" field above
+        will be used. (optional)
       default:
       selector:
         target:
           entity:
-          - domain:
-            - light
+            - domain:
+                - light
+
     alternative_brightness:
       name: Alternative brightness
       description: Alternative brightness. (optional)
@@ -100,36 +114,43 @@ blueprint:
         number:
           min: 1.0
           max: 100.0
-          unit_of_measurement: '%'
+          unit_of_measurement: "%"
           mode: slider
           step: 1.0
+
     disabled:
       name: Disabled
-      description: Boolean input to disable the automation (eg. prevent automation
+      description: >
+        Boolean input to disable the automation (eg. prevent automation
         if no one is home). (optional)
       default: []
       selector:
         entity:
           multiple: true
-trigger:
-- trigger: state
-  entity_id: !input motion_sensor
-  to: 'on'
-  id: idMotionOn
-- trigger: state
-  entity_id: !input motion_sensor
-  to: 'off'
-  id: idMotionOff
-  for:
-    seconds: !input delay
-- trigger: numeric_state
-  entity_id: !input lumen_sensor
-  below: !input lumen_threshold
-  id: idLumen
-- trigger: state
-  entity_id: !input disabled
-  to: 'off'
-  id: idDisabledOff
+
+triggers:
+  - trigger: state
+    entity_id: !input motion_sensor
+    to: "on"
+    id: idMotionOn
+
+  - trigger: state
+    entity_id: !input motion_sensor
+    to: "off"
+    id: idMotionOff
+    for:
+      seconds: !input delay
+
+  - trigger: numeric_state
+    entity_id: !input lumen_sensor
+    below: !input lumen_threshold
+    id: idLumen
+
+  - trigger: state
+    entity_id: !input disabled
+    to: "off"
+    id: idDisabledOff
+
 variables:
   disabled: !input disabled
   motion_sensor: !input motion_sensor
@@ -138,11 +159,17 @@ variables:
   target_light: !input target_light
   alternative_brightness_target_light: !input alternative_brightness_target_light
   use_alternative_brightness: !input use_alternative_brightness
-  alternative_brightness_enabled: '{{ expand(use_alternative_brightness) | selectattr(''state'',
-    ''eq'', ''on'') | list | count > 0 }}'
-  target_light_ids: '{{ target_light.entity_id is string | iif([target_light.entity_id],
-    target_light.entity_id) }}'
-  alternative_brightness_target_light_ids: |-
+
+  alternative_brightness_enabled: >-
+    {{ expand(use_alternative_brightness)
+      | selectattr('state', 'eq', 'on')
+      | list | count > 0 }}
+
+  target_light_ids: >-
+    {{ target_light.entity_id is string
+      | iif([target_light.entity_id], target_light.entity_id) }}
+
+  alternative_brightness_target_light_ids: >-
     {% if alternative_brightness_target_light is none %}
       {{ target_light_ids }}
     {% elif alternative_brightness_target_light.entity_id is string %}
@@ -150,82 +177,106 @@ variables:
     {% else %}
       {{ alternative_brightness_target_light.entity_id }}
     {% endif %}
-  wait_for_state: '{{ trigger.id == ''idMotionOff'' | iif(''off'', ''on'') }}'
-  light_ids: '{{ alternative_brightness_enabled | iif(alternative_brightness_target_light_ids,
-    target_light_ids) }}'
-  all_motion_sensors_off: '{{ expand(motion_sensor) | selectattr(''state'', ''eq'',
-    ''on'') | list | count == 0 }}'
-condition:
-- condition: or
-  conditions:
-  - condition: and
-    conditions:
-    - condition: trigger
-      id: idDisabledOff
-    - condition: template
-      value_template: '{{ all_motion_sensors_off }}'
-  - condition: and
-    conditions:
-    - condition: template
-      value_template: '{{ expand(disabled) | selectattr(''state'', ''eq'', ''on'')
-        | list | count == 0 }}'
-    - condition: or
-      conditions:
-      - condition: and
-        conditions:
-        - condition: trigger
-          id: idMotionOff
-        - condition: template
-          value_template: '{{ all_motion_sensors_off }}'
-      - condition: and
-        conditions:
-        - condition: trigger
-          id: idMotionOn
-        - condition: template
-          value_template: '{{ not lumen_sensor or states(lumen_sensor) | int <= lumen_threshold
-            | int or (as_timestamp(utcnow()) - as_timestamp(this.attributes.last_triggered))
-            | round(0) < 5 }}'
-      - condition: and
-        conditions:
-        - condition: trigger
-          id: idLumen
-        - condition: state
-          entity_id: !input motion_sensor
-          state: 'on'
-        - condition: template
-          value_template: '{% set temp_var_lights = expand(light_ids) %}
 
-            {% set temp_var_matching_lights = temp_var_lights | selectattr(''state'',
-            ''eq'', ''off'') | selectattr(''last_changed'', ''lt'', now() - timedelta(seconds=5))
-            | list %}
+  light_ids: >-
+    {{ alternative_brightness_enabled
+      | iif(alternative_brightness_target_light_ids, target_light_ids) }}
 
-            {{ (temp_var_lights | length) == (temp_var_matching_lights | length) }}'
-action:
-- choose:
-  - conditions:
-    - condition: trigger
-      id:
-      - idMotionOff
-      - idDisabledOff
-    sequence:
-    - action: light.turn_off
-      target:
-        entity_id: '{{ target_light_ids + alternative_brightness_target_light_ids
-          | unique | list }}'
-  - conditions:
-    - condition: trigger
-      id:
-      - idLumen
-      - idMotionOn
-    sequence:
-    - variables:
-        brightness: !input brightness
-        alternative_brightness: !input alternative_brightness
-    - action: light.turn_on
-      target:
-        entity_id: '{{ light_ids }}'
-      data:
-        brightness_pct: '{{ alternative_brightness_enabled | iif(alternative_brightness,
-          brightness) }}'
+  all_motion_sensors_off: >-
+    {{ expand(motion_sensor)
+      | selectattr('state', 'eq', 'on')
+      | list | count == 0 }}
+
+conditions:
+  - condition: or
+    conditions:
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: idDisabledOff
+
+          - condition: template
+            value_template: "{{ all_motion_sensors_off }}"
+
+      - condition: and
+        conditions:
+          - condition: template
+            value_template: >-
+              {{ expand(disabled)
+                | selectattr('state', 'eq', 'on')
+                | list | count == 0 }}
+
+          - condition: or
+            conditions:
+              - condition: and
+                conditions:
+                  - condition: trigger
+                    id: idMotionOff
+
+                  - condition: template
+                    value_template: "{{ all_motion_sensors_off }}"
+
+              - condition: and
+                conditions:
+                  - condition: trigger
+                    id: idMotionOn
+
+                  - condition: template
+                    value_template: >-
+                      {{ not lumen_sensor
+                        or states(lumen_sensor) | int <= lumen_threshold | int
+                        or (as_timestamp(utcnow()) - as_timestamp(this.attributes.last_triggered))
+                        | round(0) < 5 }}
+
+              - condition: and
+                conditions:
+                  - condition: trigger
+                    id: idLumen
+
+                  - condition: state
+                    entity_id: !input motion_sensor
+                    state: "on"
+
+                  - condition: template
+                    value_template: >-
+                      {% set temp_var_lights = expand(light_ids) %}
+                      {% set temp_var_matching_lights = temp_var_lights
+                        | selectattr('state', 'eq', 'off')
+                        | selectattr('last_changed', 'lt', now() - timedelta(seconds=5))
+                        | list %}
+                      {{ (temp_var_lights | length) == (temp_var_matching_lights | length) }}
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id:
+              - idMotionOff
+              - idDisabledOff
+        sequence:
+          - action: light.turn_off
+            target:
+              entity_id: >-
+                {{ target_light_ids + alternative_brightness_target_light_ids
+                  | unique | list }}
+
+      - conditions:
+          - condition: trigger
+            id:
+              - idLumen
+              - idMotionOn
+        sequence:
+          - variables:
+              brightness: !input brightness
+              alternative_brightness: !input alternative_brightness
+
+          - action: light.turn_on
+            target:
+              entity_id: "{{ light_ids }}"
+            data:
+              brightness_pct: >-
+                {{ alternative_brightness_enabled
+                  | iif(alternative_brightness, brightness) }}
+
 mode: queued
 max_exceeded: silent
